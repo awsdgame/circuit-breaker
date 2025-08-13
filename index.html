@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Circuit Breaker</title>
+<style>
+    body { margin: 0; background: #111; overflow: hidden; }
+    canvas { display: block; margin: auto; background: #222; }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas" width="600" height="600"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// ===== Grid Settings =====
+const rows = 6;
+const cols = 6;
+const tileSize = 100;
+
+// Tile connection maps: [top, right, bottom, left]
+const TILE_TYPES = {
+    straight: [
+        [1,0,1,0], // vertical
+        [0,1,0,1]  // horizontal
+    ],
+    corner: [
+        [1,1,0,0],
+        [0,1,1,0],
+        [0,0,1,1],
+        [1,0,0,1]
+    ],
+    tjunction: [
+        [1,1,1,0],
+        [0,1,1,1],
+        [1,0,1,1],
+        [1,1,0,1]
+    ],
+    cross: [
+        [1,1,1,1]
+    ]
+};
+
+// ===== Generate Random Board =====
+let grid = [];
+function createBoard() {
+    grid = [];
+    for (let r = 0; r < rows; r++) {
+        let row = [];
+        for (let c = 0; c < cols; c++) {
+            let typeKeys = Object.keys(TILE_TYPES);
+            let type = typeKeys[Math.floor(Math.random() * typeKeys.length)];
+            let rotation = Math.floor(Math.random() * TILE_TYPES[type].length);
+            row.push({ type, rotation });
+        }
+        grid.push(row);
+    }
+    grid[0][0] = { type: 'cross', rotation: 0, source: true };
+    grid[rows-1][cols-1] = { type: 'cross', rotation: 0, goal: true };
+}
+createBoard();
+
+// ===== Draw Tile =====
+function drawTile(r, c, tile) {
+    const x = c * tileSize;
+    const y = r * tileSize;
+    ctx.strokeStyle = '#888';
+    ctx.strokeRect(x, y, tileSize, tileSize);
+
+    // Tile background
+    ctx.fillStyle = tile.source ? '#0f0' : tile.goal ? '#f00' : '#333';
+    ctx.fillRect(x, y, tileSize, tileSize);
+
+    // Draw connections
+    const conns = TILE_TYPES[tile.type][tile.rotation];
+    ctx.strokeStyle = '#ff0';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    if (conns[0]) { // top
+        ctx.moveTo(x + tileSize/2, y);
+        ctx.lineTo(x + tileSize/2, y + tileSize/2);
+    }
+    if (conns[1]) { // right
+        ctx.moveTo(x + tileSize, y + tileSize/2);
+        ctx.lineTo(x + tileSize/2, y + tileSize/2);
+    }
+    if (conns[2]) { // bottom
+        ctx.moveTo(x + tileSize/2, y + tileSize);
+        ctx.lineTo(x + tileSize/2, y + tileSize/2);
+    }
+    if (conns[3]) { // left
+        ctx.moveTo(x, y + tileSize/2);
+        ctx.lineTo(x + tileSize/2, y + tileSize/2);
+    }
+    ctx.stroke();
+}
+
+// ===== Handle Click to Rotate =====
+canvas.addEventListener('click', e => {
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    const c = Math.floor(mx / tileSize);
+    const r = Math.floor(my / tileSize);
+    let tile = grid[r][c];
+    tile.rotation = (tile.rotation + 1) % TILE_TYPES[tile.type].length;
+    checkPowerFlow();
+});
+
+// ===== Power Flow Check =====
+let powered = Array.from({ length: rows }, () => Array(cols).fill(false));
+function checkPowerFlow() {
+    powered = Array.from({ length: rows }, () => Array(cols).fill(false));
+    flowFrom(0, 0);
+}
+
+function flowFrom(r, c) {
+    if (r < 0 || r >= rows || c < 0 || c >= cols) return;
+    if (powered[r][c]) return;
+    powered[r][c] = true;
+
+    const tile = grid[r][c];
+    const conns = TILE_TYPES[tile.type][tile.rotation];
+
+    // Top
+    if (conns[0] && r > 0) {
+        let neighbor = grid[r-1][c];
+        if (TILE_TYPES[neighbor.type][neighbor.rotation][2]) flowFrom(r-1, c);
+    }
+    // Right
+    if (conns[1] && c < cols - 1) {
+        let neighbor = grid[r][c+1];
+        if (TILE_TYPES[neighbor.type][neighbor.rotation][3]) flowFrom(r, c+1);
+    }
+    // Bottom
+    if (conns[2] && r < rows - 1) {
+        let neighbor = grid[r+1][c];
+        if (TILE_TYPES[neighbor.type][neighbor.rotation][0]) flowFrom(r+1, c);
+    }
+    // Left
+    if (conns[3] && c > 0) {
+        let neighbor = grid[r][c-1];
+        if (TILE_TYPES[neighbor.type][neighbor.rotation][1]) flowFrom(r, c-1);
+    }
+}
+
+// ===== Game Loop =====
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            drawTile(r, c, grid[r][c]);
+            if (powered[r][c]) {
+                ctx.fillStyle = 'rgba(255,255,0,0.2)';
+                ctx.fillRect(c * tileSize, r * tileSize, tileSize, tileSize);
+            }
+        }
+    }
+
+    // Win check
+    if (powered[rows-1][cols-1]) {
+        ctx.fillStyle = '#0f0';
+        ctx.font = '40px Arial';
+        ctx.fillText('POWER RESTORED!', 150, 580);
+    }
+
+    requestAnimationFrame(draw);
+}
+
+checkPowerFlow();
+draw();
+</script>
+</body>
+</html>
